@@ -131,10 +131,11 @@ type routeInput struct {
 }
 
 type statusSpec struct {
-	Phase      string               `json:"phase,omitempty"`
-	ChartName  string               `json:"chartName,omitempty"`
-	Conditions []conditionSpec      `json:"conditions,omitempty"`
-	Deletion   *deletionStatusInput `json:"deletion,omitempty"`
+	Phase         string               `json:"phase,omitempty"`
+	ChartName     string               `json:"chartName,omitempty"`
+	Conditions    []conditionSpec      `json:"conditions,omitempty"`
+	Deletion      *deletionStatusInput `json:"deletion,omitempty"`
+	ApplyFailures *applyFailuresExpect `json:"applyFailures,omitempty"`
 }
 
 type deletionStatusInput struct {
@@ -802,10 +803,35 @@ func (c *caseRun) setStatus(step serviceStep) {
 	if step.Status.Deletion != nil {
 		obj.Status.Deletion = deletionStatusFrom(step.Status.Deletion)
 	}
+	if step.Status.ApplyFailures != nil {
+		obj.Status.ApplyFailures = applyFailuresFrom(obj, step.Status.ApplyFailures)
+	}
 	for _, cond := range step.Status.Conditions {
 		meta.SetStatusCondition(&obj.Status.Conditions, conditionFrom(obj, cond))
 	}
 	Expect(k8sClient.Status().Update(ctx, obj)).To(Succeed())
+}
+
+func applyFailuresFrom(obj *servingv1alpha1.LLMService, in *applyFailuresExpect) *servingv1alpha1.ApplyFailures {
+	if in.Absent {
+		return nil
+	}
+	out := &servingv1alpha1.ApplyFailures{}
+	if in.Count != nil {
+		out.Count = *in.Count
+	}
+	switch in.Generation {
+	case "", "current":
+		out.Generation = obj.Generation
+	default:
+		n, err := strconv.ParseInt(in.Generation, 10, 64)
+		Expect(err).NotTo(HaveOccurred())
+		out.Generation = n
+	}
+	if in.ForceConflicts != nil {
+		out.ForceConflicts = *in.ForceConflicts
+	}
+	return out
 }
 
 func deletionStatusFrom(in *deletionStatusInput) *servingv1alpha1.DeletionStatus {

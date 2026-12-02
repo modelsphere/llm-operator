@@ -241,7 +241,7 @@ A chart-list, credentials, or Helm read error retries with backoff, up to 5 for 
 8. A `pending-install`, `pending-upgrade`, or `pending-rollback` release is not upgraded in place. Its age is the release's last-deployed time.
    - Not owned: `phase: Failed`, `Applied=False` reason `PendingRelease`, requeue after 1m. No Helm write.
    - Owned and younger than `--llmservice-pending-timeout`: `phase: Applying`, `Applied=False` reason `OperationInProgress`, requeue after the time remaining, at least 15s. No Helm write.
-   - Owned and older: recover, emit `RecoveredPendingRelease`, then apply in the same reconcile. `pending-install` is uninstalled. `pending-upgrade` and `pending-rollback` roll back to the newest `deployed` revision, or are uninstalled when history has none.
+   - Owned and older: recover, emit `RecoveredPendingRelease`, then apply in the same reconcile, unless `status.applyFailures` is already at 5 for this generation and force-conflicts value: then stay `Failed` and do not apply. `pending-install` is uninstalled. `pending-upgrade` and `pending-rollback` roll back to the newest `deployed` revision, or are uninstalled when history has none.
 9. `appliedHash` and `history` are empty, a release exists, and this object does not own it:
    - `deployed`: adopt. The release's chart name, chart version, and user-supplied values must equal the resolved chart and merged layers after a JSON round trip. Equal: record the apply as `Adopted` with no Helm call. Not equal: `Drift`, naming the chart and/or values; no retry until the spec or annotations change.
    - Anything else: `Drift`, `release is <status>, not deployed`; no retry until the spec or annotations change.

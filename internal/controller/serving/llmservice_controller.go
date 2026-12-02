@@ -224,11 +224,26 @@ func (r *LLMServiceReconciler) reconcileApply(ctx context.Context, obj *servingv
 	}
 	// Five requeueing failures for this generation and force-conflicts value
 	// stay Failed. A later reconcile does not apply again until the generation
-	// or that annotation changes.
+	// or that annotation changes. Pending recovery above must not leave Applying.
 	if applyFailuresExhausted(obj) {
-		return ctrl.Result{}, nil
+		return r.stayCapped(ctx, obj)
 	}
 	return r.apply(ctx, obj, ver, values, hash, creds, rel)
+}
+
+// stayCapped persists phase Failed for a generation already at the apply-failure
+// cap, then returns without requeue. A stale pending recovery calls this so
+// the object does not remain Applying.
+func (r *LLMServiceReconciler) stayCapped(ctx context.Context, obj *servingv1alpha1.LLMService) (ctrl.Result, error) {
+	if obj.Status.Phase == servingv1alpha1.PhaseFailed && obj.Status.ObservedGeneration == obj.Generation {
+		return ctrl.Result{}, nil
+	}
+	obj.Status.Phase = servingv1alpha1.PhaseFailed
+	obj.Status.ObservedGeneration = obj.Generation
+	if err := r.updateStatus(ctx, obj); err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, nil
 }
 
 // reconcileUnowned handles a release this object has never recorded.
@@ -307,18 +322,22 @@ func (r *LLMServiceReconciler) operationInProgress(ctx context.Context, obj *ser
 // deployed revision, or are uninstalled when history has none.
 func (r *LLMServiceReconciler) recoverPending(ctx context.Context, obj *servingv1alpha1.LLMService, rel *helm.Release) (*helm.Release, error) {
 	msg := fmt.Sprintf("recovered stale %s release", rel.Status)
-	obj.Status.Phase = servingv1alpha1.PhaseApplying
-	obj.Status.Message = msg
-	obj.Status.ReleaseUID = string(obj.UID)
-	meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{
-		Type:               servingv1alpha1.ConditionApplied,
-		Status:             metav1.ConditionFalse,
-		Reason:             servingv1alpha1.ReasonRecoveredPendingRelease,
-		Message:            msg,
-		ObservedGeneration: obj.Generation,
-	})
-	if err := r.updateStatus(ctx, obj); err != nil {
-		return nil, err
+	// At the cap, skip Applying. The release is still recovered, and
+	// reconcileApply persists Failed afterward.
+	if !applyFailuresExhausted(obj) {
+		obj.Status.Phase = servingv1alpha1.PhaseApplying
+		obj.Status.Message = msg
+		obj.Status.ReleaseUID = string(obj.UID)
+		meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{
+			Type:               servingv1alpha1.ConditionApplied,
+			Status:             metav1.ConditionFalse,
+			Reason:             servingv1alpha1.ReasonRecoveredPendingRelease,
+			Message:            msg,
+			ObservedGeneration: obj.Generation,
+		})
+		if err := r.updateStatus(ctx, obj); err != nil {
+			return nil, err
+		}
 	}
 	next, err := r.rollPending(ctx, obj, rel)
 	if err != nil {

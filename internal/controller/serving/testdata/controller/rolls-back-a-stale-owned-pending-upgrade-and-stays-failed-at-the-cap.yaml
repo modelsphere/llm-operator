@@ -1,0 +1,49 @@
+name: rolls-back-a-stale-owned-pending-upgrade-and-stays-failed-at-the-cap
+description: rolls back a stale owned pending-upgrade when apply failures are already at the cap and does not apply
+steps:
+  - action: create
+    version: "0.8.6"
+  - action: setStatus
+    status:
+      phase: Failed
+      applyFailures:
+        count: 5
+        generation: current
+        forceConflicts: ""
+  - action: putRelease
+    release:
+      owned: true
+      revision: 5
+      status: pending-upgrade
+      updated: "-1h"
+  - action: setHistory
+    entries:
+      - owned: true
+        revision: 4
+        status: deployed
+        updated: "-2h"
+      - slot: true
+  - action: reconcile
+    expect:
+      rollbacks: 1
+      lastRollback: 4
+      upgrades: 0
+      installs: 0
+      uninstalls: 0
+      phase: Failed
+      observedGeneration: current
+      eventContains: RecoveredPendingRelease
+      applyFailures:
+        count: 5
+        generation: current
+        forceConflicts: ""
+  - action: reconcile
+    expect:
+      rollbacks: 1
+      upgrades: 0
+      installs: 0
+      uninstalls: 0
+      phase: Failed
+      applyFailures:
+        count: 5
+        generation: current
