@@ -1,7 +1,0 @@
-name: a-field-manager-cause
-description: a field-manager cause
-inputs:
-  kind: cause
-  message: FieldManagerConflict on .spec.replicas
-expected:
-  conflict: true

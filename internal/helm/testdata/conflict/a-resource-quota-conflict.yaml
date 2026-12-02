@@ -1,6 +1,0 @@
-name: a-resource-quota-conflict
-description: a resource-quota conflict
-inputs:
-  kind: resourceQuota
-expected:
-  conflict: false

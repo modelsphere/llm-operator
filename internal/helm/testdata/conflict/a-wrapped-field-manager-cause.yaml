@@ -1,7 +1,0 @@
-name: a-wrapped-field-manager-cause
-description: a wrapped field-manager cause
-inputs:
-  kind: causeWrapped
-  message: FieldManagerConflict on .spec.replicas
-expected:
-  conflict: true

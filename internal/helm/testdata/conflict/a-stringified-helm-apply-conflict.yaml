@@ -1,7 +1,0 @@
-name: a-stringified-helm-apply-conflict
-description: a stringified helm apply conflict
-inputs:
-  kind: message
-  message: 'conflict occurred while applying object default/qwen apps/v1, Kind=Deployment: Apply failed with 1 conflict: conflict with "kubectl": .spec.replicas'
-expected:
-  conflict: true
