@@ -1,0 +1,7 @@
+name: a-field-manager-cause-wrapped-again
+description: a field-manager cause wrapped again
+inputs:
+  kind: causeDoubleWrapped
+  message: FieldManagerConflict on .spec.replicas
+expected:
+  conflict: true

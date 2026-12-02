@@ -1,0 +1,7 @@
+name: an-apply-failed-message
+description: an apply-failed message
+inputs:
+  kind: message
+  message: 'Apply failed with 1 conflict: conflict with "kubectl": .spec.replicas'
+expected:
+  conflict: true

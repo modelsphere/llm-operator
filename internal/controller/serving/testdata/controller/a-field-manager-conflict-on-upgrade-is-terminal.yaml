@@ -1,0 +1,34 @@
+name: a-field-manager-conflict-on-upgrade-is-terminal
+description: a field-manager conflict on upgrade is terminal
+steps:
+  - action: create
+    version: "0.8.6"
+  - action: reconcile
+    expect: {}
+  - action: setHelm
+    upgradeErr: 'Apply failed with 2 conflicts: conflicts with "kubectl": .spec.template.spec.containers[0].image'
+    errKind: fieldManager
+  - action: update
+    layers:
+      - name: site
+        values: '{"replicaCount":2}'
+  - action: reconcile
+    expect:
+      error: false
+      requeue:
+        exact: "0s"
+      installs: 1
+      upgrades: 1
+      uninstalls: 0
+      phase: Failed
+      observedGeneration: current
+      conditions:
+        - type: Applied
+          status: "False"
+          reason: ApplyFailed
+          observedGeneration: current
+      message:
+        contains:
+          - "Apply failed with 2 conflicts"
+          - 'conflicts with "kubectl"'
+          - .spec.template.spec.containers[0].image

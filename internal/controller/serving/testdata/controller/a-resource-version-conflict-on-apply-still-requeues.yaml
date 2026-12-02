@@ -1,0 +1,25 @@
+name: a-resource-version-conflict-on-apply-still-requeues
+description: a resource-version conflict on apply still requeues
+steps:
+  - action: setHelm
+    installErr: the object has been modified; please apply your changes to the latest version and try again
+    errKind: resourceVersion
+  - action: create
+    version: "0.8.6"
+  - action: reconcile
+    expect:
+      errorContains: the object has been modified
+      installs: 1
+      upgrades: 0
+      phase: Failed
+      observedGeneration: current
+      conditions:
+        - type: Applied
+          status: "False"
+          reason: ApplyFailed
+      message:
+        contains:
+          - conflict occurred while applying object
+          - the object has been modified
+        notContains:
+          - Apply failed with

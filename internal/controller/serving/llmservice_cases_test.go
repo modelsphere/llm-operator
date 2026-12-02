@@ -33,6 +33,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -72,6 +73,7 @@ type serviceStep struct {
 	InstallErr     *string            `json:"installErr,omitempty"`
 	UpgradeErr     *string            `json:"upgradeErr,omitempty"`
 	GetErr         *string            `json:"getErr,omitempty"`
+	ErrKind        string             `json:"errKind,omitempty"`
 	KeepFailed     *bool              `json:"keepFailed,omitempty"`
 	Repos          []string           `json:"repos,omitempty"`
 	Status         *statusSpec        `json:"status,omitempty"`
@@ -721,10 +723,10 @@ func (c *caseRun) setVersions(step serviceStep) {
 
 func (c *caseRun) setHelm(step serviceStep) {
 	if step.InstallErr != nil {
-		c.h.installErr = errFrom(*step.InstallErr)
+		c.h.installErr = applyErr(*step.InstallErr, step.ErrKind)
 	}
 	if step.UpgradeErr != nil {
-		c.h.upgradeErr = errFrom(*step.UpgradeErr)
+		c.h.upgradeErr = applyErr(*step.UpgradeErr, step.ErrKind)
 	}
 	if step.GetErr != nil {
 		c.h.getErr = errFrom(*step.GetErr)
@@ -739,6 +741,44 @@ func errFrom(msg string) error {
 		return nil
 	}
 	return errors.New(msg)
+}
+
+// applyErr builds an Install or Upgrade error. An empty msg clears it, and an
+// empty kind is errors.New, so an existing installErr string is unchanged.
+// fieldManager is a Helm-wrapped field-manager conflict. resourceVersion is a
+// Helm-wrapped resourceVersion conflict.
+func applyErr(msg, kind string) error {
+	if msg == "" {
+		return nil
+	}
+	switch kind {
+	case "":
+		return errors.New(msg)
+	case "fieldManager":
+		return helmFieldManagerConflict(msg)
+	case "resourceVersion":
+		return helmResourceVersionConflict(msg)
+	default:
+		Fail("unsupported errKind " + kind)
+		return nil
+	}
+}
+
+// helmFieldManagerConflict is Helm's server-side apply wrap around
+// apierrors.NewApplyConflict.
+func helmFieldManagerConflict(msg string) error {
+	status := apierrors.NewApplyConflict([]metav1.StatusCause{{
+		Type:    metav1.CauseTypeFieldManagerConflict,
+		Message: `conflict with "kubectl"`,
+		Field:   ".spec.replicas",
+	}}, msg)
+	return fmt.Errorf("conflict occurred while applying object %s/%s %s: %w", "default", "qwen", "apps/v1, Kind=Deployment", status)
+}
+
+// helmResourceVersionConflict is the same Helm wrap around a resourceVersion 409.
+func helmResourceVersionConflict(msg string) error {
+	status := apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, "qwen", errors.New(msg))
+	return fmt.Errorf("conflict occurred while applying object %s/%s %s: %w", "default", "qwen", "apps/v1, Kind=Deployment", status)
 }
 
 func (c *caseRun) setStatus(step serviceStep) {

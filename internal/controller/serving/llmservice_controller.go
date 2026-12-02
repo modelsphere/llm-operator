@@ -418,7 +418,10 @@ func (r *LLMServiceReconciler) apply(ctx context.Context, obj *servingv1alpha1.L
 		reason = servingv1alpha1.ReasonUpgraded
 	}
 	if err != nil {
-		return r.fail(ctx, obj, servingv1alpha1.ConditionApplied, servingv1alpha1.ReasonApplyFailed, err, true)
+		// A field-manager conflict repeats until the spec or the
+		// force-conflicts annotation changes, so it is not retried.
+		requeue := !helm.FieldManagerConflict(err)
+		return r.fail(ctx, obj, servingv1alpha1.ConditionApplied, servingv1alpha1.ReasonApplyFailed, err, requeue)
 	}
 	if err := r.recordSuccess(ctx, obj, rel, obj.Spec.Chart.Name, ver, hash, reason, opts.ForceConflicts); err != nil {
 		return ctrl.Result{}, err

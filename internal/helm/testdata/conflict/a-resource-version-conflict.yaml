@@ -1,0 +1,6 @@
+name: a-resource-version-conflict
+description: a resource-version conflict
+inputs:
+  kind: resourceVersion
+expected:
+  conflict: false

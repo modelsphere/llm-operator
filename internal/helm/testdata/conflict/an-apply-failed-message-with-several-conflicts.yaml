@@ -1,0 +1,10 @@
+name: an-apply-failed-message-with-several-conflicts
+description: an apply-failed message with several conflicts
+inputs:
+  kind: message
+  message: |-
+    Apply failed with 2 conflicts: conflicts with "kubectl":
+    - .spec.template.spec.containers[0].image
+    - .spec.replicas
+expected:
+  conflict: true

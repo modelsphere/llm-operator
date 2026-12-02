@@ -1,0 +1,6 @@
+name: the-server-reported-a-conflict
+description: the server reported a conflict
+inputs:
+  kind: serverConflict
+expected:
+  conflict: false

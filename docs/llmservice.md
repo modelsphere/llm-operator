@@ -243,7 +243,7 @@ A chart-list, credentials, or Helm read error retries with backoff and does not 
    - Owned: apply (step 10). This is an install whose status was wiped.
    - Not owned and `deployed`: adopt. The release's chart name, chart version, and user-supplied values must equal the resolved chart and merged layers after a JSON round trip. Equal: record the apply as `Adopted` with no Helm call. Not equal: `Drift`, naming the chart and/or values; no retry until the spec or annotations change.
    - Not owned and anything else: `Drift`, `release is <status>, not deployed`; no retry until the spec or annotations change.
-10. Apply: set `phase: Applying` and write `status.releaseUID`, then install or upgrade. An owned `failed` release is upgraded when some revision is `deployed`, otherwise uninstalled and installed. Helm uses server-side apply as field manager `llm-operator-helm`, a 5m timeout, and no resource wait (`HookOnlyStrategy`, the same outcome as `wait: false`). A Helm error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, and retries with backoff.
+10. Apply: set `phase: Applying` and write `status.releaseUID`, then install or upgrade. An owned `failed` release is upgraded when some revision is `deployed`, otherwise uninstalled and installed. Helm uses server-side apply as field manager `llm-operator-helm`, a 5m timeout, and no resource wait (`HookOnlyStrategy`, the same outcome as `wait: false`). A Helm error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, and retries with backoff. A server-side apply field-manager conflict sets the same status and does not retry until the spec or annotations change.
 
 A successful install, upgrade, or adoption writes a ControllerRevision, prepends a `status.history` entry, and sets `status.chart`, `appliedHash`, `releaseUID`, `helm`, `phase: Applied`, and `observedGeneration`.
 
@@ -301,7 +301,7 @@ Condition `Deleting` uses the same reasons as the events: `RouteRemoving`, `Rout
 | `ChartRepoNotAllowed` | `Applied=False` | `Failed` | On the next spec or annotation change | — |
 | `ChartResolveFailed` | `Applied=False` | `Failed` | Backoff | — |
 | `Failed` | `Applied=False` | `Failed` | Backoff | — |
-| `ApplyFailed` | `Applied=False` | `Failed` | Backoff | `ApplyFailed` (Warning) |
+| `ApplyFailed` | `Applied=False` | `Failed` | Backoff, except a field-manager conflict, which waits for the next spec or annotation change | `ApplyFailed` (Warning) |
 | `Drift` | `Applied=False`, `Adopted=False` | `Failed` | On the next spec or annotation change | `Drift` (Warning) |
 | `PendingRelease` | `Applied=False` | `Failed` | After 1m | — |
 | `OperationInProgress` | `Applied=False` | `Applying` | After the time remaining, at least 15s | — |

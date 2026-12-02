@@ -1,0 +1,7 @@
+name: an-apply-failed-line-without-a-manager
+description: an apply-failed line without a manager
+inputs:
+  kind: message
+  message: "Apply failed with 1 conflict: the object has been modified"
+expected:
+  conflict: false

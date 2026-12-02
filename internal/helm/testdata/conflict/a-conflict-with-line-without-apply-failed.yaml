@@ -1,0 +1,7 @@
+name: a-conflict-with-line-without-apply-failed
+description: a conflict-with line without apply failed
+inputs:
+  kind: message
+  message: 'conflict with "kubectl": .spec.replicas'
+expected:
+  conflict: false

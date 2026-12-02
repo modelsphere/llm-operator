@@ -1,0 +1,7 @@
+name: a-helm-conflict-prefix-alone
+description: a helm conflict prefix alone
+inputs:
+  kind: message
+  message: 'conflict occurred while applying object default/qwen apps/v1, Kind=Deployment: the object has been modified; please apply your changes to the latest version and try again'
+expected:
+  conflict: false
