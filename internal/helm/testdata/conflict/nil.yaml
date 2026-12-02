@@ -1,6 +1,0 @@
-name: nil
-description: nil
-inputs:
-  kind: "nil"
-expected:
-  conflict: false

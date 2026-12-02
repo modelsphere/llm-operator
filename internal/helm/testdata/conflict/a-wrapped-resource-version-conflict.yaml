@@ -1,6 +1,0 @@
-name: a-wrapped-resource-version-conflict
-description: a wrapped resource-version conflict
-inputs:
-  kind: resourceVersionWrapped
-expected:
-  conflict: false

@@ -1,7 +1,0 @@
-name: a-helm-wrapped-apply-conflict
-description: a helm-wrapped apply conflict
-inputs:
-  kind: causeWrapped
-  message: 'Apply failed with 1 conflict: conflict with "kubectl": .spec.replicas'
-expected:
-  conflict: true

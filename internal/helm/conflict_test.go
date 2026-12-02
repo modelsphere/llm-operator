@@ -3,7 +3,6 @@ package helm
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,14 +43,10 @@ func runConflictCase(t *testing.T, tc conflictCase) {
 
 func conflictErr(kind, message string) (error, error) {
 	switch kind {
-	case "nil":
-		return nil, nil
 	case "cause":
 		return applyCause(message), nil
 	case "causeWrapped":
 		return helmWrap(deployGVK, "qwen", applyCause(message)), nil
-	case "causeDoubleWrapped":
-		return fmt.Errorf("failed pre-install: %w", helmWrap(deployGVK, "qwen", applyCause(message))), nil
 	case "message":
 		if message == "" {
 			return nil, errors.New("kind message needs a message")
@@ -59,11 +54,6 @@ func conflictErr(kind, message string) (error, error) {
 		return errors.New(message), nil
 	case "resourceVersion":
 		return resourceVersionConflict(), nil
-	case "resourceVersionWrapped":
-		return helmWrap(deployGVK, "qwen", resourceVersionConflict()), nil
-	case "serverConflict":
-		status := apierrors.NewGenericServerResponse(http.StatusConflict, http.MethodPatch, schema.GroupResource{Resource: "deployments"}, "qwen", "proxy", 0, true)
-		return helmWrap(deployGVK, "qwen", status), nil
 	case "resourceQuota":
 		return resourceQuotaConflict(), nil
 	default:

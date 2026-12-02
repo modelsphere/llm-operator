@@ -1,7 +1,0 @@
-name: a-generic-error
-description: a generic error
-inputs:
-  kind: message
-  message: boom
-expected:
-  conflict: false

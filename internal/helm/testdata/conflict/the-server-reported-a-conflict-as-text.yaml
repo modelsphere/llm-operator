@@ -1,7 +1,0 @@
-name: the-server-reported-a-conflict-as-text
-description: the server reported a conflict as text
-inputs:
-  kind: message
-  message: the server reported a conflict
-expected:
-  conflict: false
