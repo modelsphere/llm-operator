@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -157,46 +158,47 @@ type conditionSpec struct {
 }
 
 type expectSpec struct {
-	Mid                  *expectSpec        `json:"mid,omitempty"`
-	Error                *bool              `json:"error,omitempty"`
-	ErrorContains        string             `json:"errorContains,omitempty"`
-	Installs             *int               `json:"installs,omitempty"`
-	Upgrades             *int               `json:"upgrades,omitempty"`
-	Gets                 *int               `json:"gets,omitempty"`
-	Uninstalls           *int               `json:"uninstalls,omitempty"`
-	Rollbacks            *int               `json:"rollbacks,omitempty"`
-	LastRollback         *int               `json:"lastRollback,omitempty"`
-	HelmTouched          *int               `json:"helmTouched,omitempty"`
-	ListCalls            *int               `json:"listCalls,omitempty"`
-	LastForce            *bool              `json:"lastForce,omitempty"`
-	LastSkipSchema       *bool              `json:"lastSkipSchemaValidation,omitempty"`
-	GetsUnchanged        *bool              `json:"getsUnchanged,omitempty"`
-	UpgradesUnchanged    *bool              `json:"upgradesUnchanged,omitempty"`
-	Phase                string             `json:"phase,omitempty"`
-	ChartVersion         string             `json:"chartVersion,omitempty"`
-	ReResolve            *string            `json:"reResolve,omitempty"`
-	AppliedHash          *hashExpect        `json:"appliedHash,omitempty"`
-	HelmRevision         *int               `json:"helmRevision,omitempty"`
-	ObservedGeneration   string             `json:"observedGeneration,omitempty"`
-	Generation           *int64             `json:"generation,omitempty"`
-	History              *historyExpect     `json:"history,omitempty"`
-	Conditions           []conditionSpec    `json:"conditions,omitempty"`
-	ReleaseUID           string             `json:"releaseUID,omitempty"`
-	Release              *releaseExpect     `json:"release,omitempty"`
-	NotFound             *bool              `json:"notFound,omitempty"`
-	Message              *messageExpect     `json:"message,omitempty"`
-	DistinctRevisions    *int               `json:"distinctRevisions,omitempty"`
-	Snapshots            []snapshotExpect   `json:"snapshots,omitempty"`
-	Requeue              *requeueExpect     `json:"requeue,omitempty"`
-	EventContains        string             `json:"eventContains,omitempty"`
-	EventsContain        []string           `json:"eventsContain,omitempty"`
-	Finalizer            string             `json:"finalizer,omitempty"`
-	Deletion             *deletionExpect    `json:"deletion,omitempty"`
-	Route                *routeExpect       `json:"route,omitempty"`
-	ClusterPods          []clusterPodExpect `json:"clusterPods,omitempty"`
-	PlantedRevisionUsed  *bool              `json:"plantedRevisionUsed,omitempty"`
-	CapturedRevisionGone *bool              `json:"capturedRevisionGone,omitempty"`
-	LatestRevisionExists *bool              `json:"latestRevisionExists,omitempty"`
+	Mid                  *expectSpec          `json:"mid,omitempty"`
+	Error                *bool                `json:"error,omitempty"`
+	ErrorContains        string               `json:"errorContains,omitempty"`
+	Installs             *int                 `json:"installs,omitempty"`
+	Upgrades             *int                 `json:"upgrades,omitempty"`
+	Gets                 *int                 `json:"gets,omitempty"`
+	Uninstalls           *int                 `json:"uninstalls,omitempty"`
+	Rollbacks            *int                 `json:"rollbacks,omitempty"`
+	LastRollback         *int                 `json:"lastRollback,omitempty"`
+	HelmTouched          *int                 `json:"helmTouched,omitempty"`
+	ListCalls            *int                 `json:"listCalls,omitempty"`
+	LastForce            *bool                `json:"lastForce,omitempty"`
+	LastSkipSchema       *bool                `json:"lastSkipSchemaValidation,omitempty"`
+	GetsUnchanged        *bool                `json:"getsUnchanged,omitempty"`
+	UpgradesUnchanged    *bool                `json:"upgradesUnchanged,omitempty"`
+	Phase                string               `json:"phase,omitempty"`
+	ChartVersion         string               `json:"chartVersion,omitempty"`
+	ReResolve            *string              `json:"reResolve,omitempty"`
+	AppliedHash          *hashExpect          `json:"appliedHash,omitempty"`
+	HelmRevision         *int                 `json:"helmRevision,omitempty"`
+	ObservedGeneration   string               `json:"observedGeneration,omitempty"`
+	Generation           *int64               `json:"generation,omitempty"`
+	History              *historyExpect       `json:"history,omitempty"`
+	Conditions           []conditionSpec      `json:"conditions,omitempty"`
+	ReleaseUID           string               `json:"releaseUID,omitempty"`
+	Release              *releaseExpect       `json:"release,omitempty"`
+	NotFound             *bool                `json:"notFound,omitempty"`
+	Message              *messageExpect       `json:"message,omitempty"`
+	ApplyFailures        *applyFailuresExpect `json:"applyFailures,omitempty"`
+	DistinctRevisions    *int                 `json:"distinctRevisions,omitempty"`
+	Snapshots            []snapshotExpect     `json:"snapshots,omitempty"`
+	Requeue              *requeueExpect       `json:"requeue,omitempty"`
+	EventContains        string               `json:"eventContains,omitempty"`
+	EventsContain        []string             `json:"eventsContain,omitempty"`
+	Finalizer            string               `json:"finalizer,omitempty"`
+	Deletion             *deletionExpect      `json:"deletion,omitempty"`
+	Route                *routeExpect         `json:"route,omitempty"`
+	ClusterPods          []clusterPodExpect   `json:"clusterPods,omitempty"`
+	PlantedRevisionUsed  *bool                `json:"plantedRevisionUsed,omitempty"`
+	CapturedRevisionGone *bool                `json:"capturedRevisionGone,omitempty"`
+	LatestRevisionExists *bool                `json:"latestRevisionExists,omitempty"`
 }
 
 type hashExpect struct {
@@ -233,6 +235,13 @@ type messageExpect struct {
 	Contains    []string `json:"contains,omitempty"`
 	Equals      string   `json:"equals,omitempty"`
 	NotContains []string `json:"notContains,omitempty"`
+}
+
+type applyFailuresExpect struct {
+	Count          *int32  `json:"count,omitempty"`
+	Generation     string  `json:"generation,omitempty"`
+	ForceConflicts *string `json:"forceConflicts,omitempty"`
+	Absent         bool    `json:"absent,omitempty"`
 }
 
 type snapshotExpect struct {
@@ -999,6 +1008,9 @@ func (e *expectSpec) wantsObject() bool {
 	if len(e.Conditions) > 0 || e.ReleaseUID != "" || e.Message != nil || e.Finalizer != "" || e.Deletion != nil {
 		return true
 	}
+	if e.ApplyFailures != nil {
+		return true
+	}
 	if e.DistinctRevisions != nil || len(e.Snapshots) > 0 || e.PlantedRevisionUsed != nil {
 		return true
 	}
@@ -1024,9 +1036,37 @@ func (c *caseRun) checkObject(exp *expectSpec, got *servingv1alpha1.LLMService) 
 	c.checkConditions(exp.Conditions, got)
 	c.checkReleaseUID(exp.ReleaseUID, got)
 	c.checkMessage(exp.Message, got)
+	c.checkApplyFailures(exp.ApplyFailures, got)
 	c.checkDeletion(exp.Deletion, got)
 	c.checkFinalizer(exp.Finalizer, got)
 	c.checkRevisions(exp, got)
+}
+
+func (c *caseRun) checkApplyFailures(exp *applyFailuresExpect, got *servingv1alpha1.LLMService) {
+	if exp == nil {
+		return
+	}
+	if exp.Absent {
+		Expect(got.Status.ApplyFailures).To(BeNil())
+		return
+	}
+	Expect(got.Status.ApplyFailures).NotTo(BeNil())
+	gotFailures := got.Status.ApplyFailures
+	if exp.Count != nil {
+		Expect(gotFailures.Count).To(Equal(*exp.Count))
+	}
+	switch exp.Generation {
+	case "":
+	case "current":
+		Expect(gotFailures.Generation).To(Equal(got.Generation))
+	default:
+		n, err := strconv.ParseInt(exp.Generation, 10, 64)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(gotFailures.Generation).To(Equal(n))
+	}
+	if exp.ForceConflicts != nil {
+		Expect(gotFailures.ForceConflicts).To(Equal(*exp.ForceConflicts))
+	}
 }
 
 func (c *caseRun) checkHash(exp *hashExpect, got *servingv1alpha1.LLMService) {

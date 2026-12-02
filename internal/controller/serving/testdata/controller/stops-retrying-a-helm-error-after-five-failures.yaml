@@ -1,0 +1,93 @@
+name: stops-retrying-a-helm-error-after-five-failures
+description: a helm apply error requeues until the fifth failure, then stays failed
+steps:
+  - action: setHelm
+    installErr: boom
+  - action: create
+    version: "0.8.6"
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      installs: 1
+      upgrades: 0
+      observedGeneration: current
+      message:
+        contains:
+          - boom
+      applyFailures:
+        count: 1
+        generation: current
+        forceConflicts: ""
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      installs: 2
+      applyFailures:
+        count: 2
+        generation: current
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      installs: 3
+      applyFailures:
+        count: 3
+        generation: current
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      installs: 4
+      applyFailures:
+        count: 4
+        generation: current
+  - action: reconcile
+    expect:
+      error: false
+      requeue:
+        exact: "0s"
+      phase: Failed
+      installs: 5
+      upgrades: 0
+      observedGeneration: current
+      message:
+        contains:
+          - boom
+      applyFailures:
+        count: 5
+        generation: current
+        forceConflicts: ""
+  - action: freshReconciler
+  - action: reconcile
+    expect:
+      error: false
+      requeue:
+        exact: "0s"
+      phase: Failed
+      installs: 5
+      upgrades: 0
+      applyFailures:
+        count: 5
+        generation: current
+  - action: setHelm
+    installErr: ""
+  - action: update
+    layers:
+      - name: site
+        values: '{"replicaCount":2}'
+    expect:
+      generation: 2
+  - action: reconcile
+    expect:
+      installs: 6
+      upgrades: 0
+      phase: Applied
+      observedGeneration: current
+      applyFailures:
+        absent: true
+      conditions:
+        - type: Applied
+          status: "True"
+          reason: Installed

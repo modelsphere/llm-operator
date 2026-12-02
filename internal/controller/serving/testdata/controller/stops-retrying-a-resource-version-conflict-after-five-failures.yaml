@@ -1,0 +1,77 @@
+name: stops-retrying-a-resource-version-conflict-after-five-failures
+description: a resource-version conflict on apply requeues until the fifth failure, then stays failed
+steps:
+  - action: setHelm
+    installErr: the object has been modified; please apply your changes to the latest version and try again
+    errKind: resourceVersion
+  - action: create
+    version: "0.8.6"
+  - action: reconcile
+    expect:
+      errorContains: the object has been modified
+      installs: 1
+      upgrades: 0
+      phase: Failed
+      observedGeneration: current
+      applyFailures:
+        count: 1
+        generation: current
+        forceConflicts: ""
+      message:
+        contains:
+          - conflict occurred while applying object
+          - the object has been modified
+        notContains:
+          - Apply failed with
+  - action: reconcile
+    expect:
+      errorContains: the object has been modified
+      phase: Failed
+      installs: 2
+      applyFailures:
+        count: 2
+        generation: current
+  - action: reconcile
+    expect:
+      errorContains: the object has been modified
+      phase: Failed
+      installs: 3
+      applyFailures:
+        count: 3
+        generation: current
+  - action: reconcile
+    expect:
+      errorContains: the object has been modified
+      phase: Failed
+      installs: 4
+      applyFailures:
+        count: 4
+        generation: current
+  - action: reconcile
+    expect:
+      error: false
+      requeue:
+        exact: "0s"
+      phase: Failed
+      installs: 5
+      upgrades: 0
+      observedGeneration: current
+      applyFailures:
+        count: 5
+        generation: current
+        forceConflicts: ""
+      message:
+        contains:
+          - conflict occurred while applying object
+          - the object has been modified
+  - action: reconcile
+    expect:
+      error: false
+      requeue:
+        exact: "0s"
+      phase: Failed
+      installs: 5
+      upgrades: 0
+      applyFailures:
+        count: 5
+        generation: current

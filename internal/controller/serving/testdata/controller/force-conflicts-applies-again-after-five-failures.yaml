@@ -1,0 +1,97 @@
+name: force-conflicts-applies-again-after-five-failures
+description: setting force-conflicts to the current generation applies again after five failures
+steps:
+  - action: create
+    version: "0.8.6"
+  - action: reconcile
+    expect:
+      phase: Applied
+      installs: 1
+      upgrades: 0
+  - action: setHelm
+    upgradeErr: boom
+  - action: update
+    layers:
+      - name: site
+        values: '{"replicaCount":2}'
+    expect:
+      generation: 2
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      installs: 1
+      upgrades: 1
+      applyFailures:
+        count: 1
+        generation: current
+        forceConflicts: ""
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      upgrades: 2
+      applyFailures:
+        count: 2
+        generation: current
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      upgrades: 3
+      applyFailures:
+        count: 3
+        generation: current
+  - action: reconcile
+    expect:
+      errorContains: boom
+      phase: Failed
+      upgrades: 4
+      applyFailures:
+        count: 4
+        generation: current
+  - action: reconcile
+    expect:
+      error: false
+      requeue:
+        exact: "0s"
+      phase: Failed
+      installs: 1
+      upgrades: 5
+      observedGeneration: current
+      applyFailures:
+        count: 5
+        generation: current
+        forceConflicts: ""
+      message:
+        contains:
+          - boom
+  - action: reconcile
+    expect:
+      error: false
+      phase: Failed
+      installs: 1
+      upgrades: 5
+      applyFailures:
+        count: 5
+        generation: current
+  - action: setHelm
+    upgradeErr: ""
+  - action: update
+    annotations:
+      serving.modelsphere.dev/force-conflicts: "2"
+    expect:
+      generation: 2
+  - action: reconcile
+    expect:
+      installs: 1
+      upgrades: 6
+      lastForce: true
+      phase: Applied
+      observedGeneration: current
+      applyFailures:
+        absent: true
+      history:
+        entries:
+          - index: 0
+            forceConflicts: true

@@ -18,3 +18,7 @@ steps:
           reason: ApplyFailed
           status: "False"
       releaseUID: self
+      applyFailures:
+        count: 1
+        generation: current
+        forceConflicts: ""

@@ -217,8 +217,16 @@ func (r *LLMServiceReconciler) reconcileApply(ctx context.Context, obj *servingv
 			return result, err
 		}
 	}
-	if rel != nil && obj.Status.AppliedHash == "" && len(obj.Status.History) == 0 {
+	// A release this object never recorded, and does not own, is adopted or
+	// drift. Drift is terminal and is not an apply failure.
+	if rel != nil && obj.Status.AppliedHash == "" && len(obj.Status.History) == 0 && !ownedBy(obj, rel) {
 		return r.reconcileUnowned(ctx, obj, ver, values, hash, creds, rel)
+	}
+	// Five requeueing failures for this generation and force-conflicts value
+	// stay Failed. A later reconcile does not apply again until the generation
+	// or that annotation changes.
+	if applyFailuresExhausted(obj) {
+		return ctrl.Result{}, nil
 	}
 	return r.apply(ctx, obj, ver, values, hash, creds, rel)
 }
@@ -386,12 +394,18 @@ func (r *LLMServiceReconciler) apply(ctx context.Context, obj *servingv1alpha1.L
 		return r.fail(ctx, obj, servingv1alpha1.ConditionApplied, servingv1alpha1.ReasonApplyFailed, err, true)
 	}
 	// Claim the release before Install, including the uninstall that precedes
-	// a retry of a failed first install. observedGeneration stays at the last
-	// completed generation while Applying.
-	obj.Status.Phase = servingv1alpha1.PhaseApplying
-	obj.Status.ReleaseUID = string(obj.UID)
-	if err := r.updateStatus(ctx, obj); err != nil {
-		return ctrl.Result{}, err
+	// a retry of a failed first install. The first attempt for this count sets
+	// Applying; observedGeneration stays at the last completed generation while
+	// Applying. A later attempt stays Failed and does not write Applying.
+	retrying := applyRetry(obj)
+	if !retrying {
+		obj.Status.Phase = servingv1alpha1.PhaseApplying
+	}
+	if !retrying || obj.Status.ReleaseUID != string(obj.UID) {
+		obj.Status.ReleaseUID = string(obj.UID)
+		if err := r.updateStatus(ctx, obj); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	if install && existing != nil {
 		if err := r.Helm.Uninstall(ctx, obj.Namespace, obj.Name); err != nil {
@@ -418,10 +432,7 @@ func (r *LLMServiceReconciler) apply(ctx context.Context, obj *servingv1alpha1.L
 		reason = servingv1alpha1.ReasonUpgraded
 	}
 	if err != nil {
-		// A field-manager conflict repeats until the spec or the
-		// force-conflicts annotation changes, so it is not retried.
-		requeue := !helm.FieldManagerConflict(err)
-		return r.fail(ctx, obj, servingv1alpha1.ConditionApplied, servingv1alpha1.ReasonApplyFailed, err, requeue)
+		return r.fail(ctx, obj, servingv1alpha1.ConditionApplied, servingv1alpha1.ReasonApplyFailed, err, true)
 	}
 	if err := r.recordSuccess(ctx, obj, rel, obj.Spec.Chart.Name, ver, hash, reason, opts.ForceConflicts); err != nil {
 		return ctrl.Result{}, err
@@ -438,6 +449,7 @@ func (r *LLMServiceReconciler) finishApplied(ctx context.Context, obj *servingv1
 		obj.Status.ObservedGeneration != obj.Generation ||
 		obj.Status.Message != "" ||
 		obj.Status.Chart.ReResolve != reResolve ||
+		obj.Status.ApplyFailures != nil ||
 		cond == nil || cond.Status != metav1.ConditionTrue
 	if changed {
 		if cond == nil || cond.Status != metav1.ConditionTrue {
@@ -452,6 +464,7 @@ func (r *LLMServiceReconciler) finishApplied(ctx context.Context, obj *servingv1
 		obj.Status.Message = ""
 		obj.Status.ObservedGeneration = obj.Generation
 		obj.Status.Chart.ReResolve = reResolve
+		obj.Status.ApplyFailures = nil
 		if err := r.updateStatus(ctx, obj); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -497,6 +510,7 @@ func (r *LLMServiceReconciler) recordSuccess(ctx context.Context, obj *servingv1
 	obj.Status.Helm = servingv1alpha1.HelmStatus{Revision: rel.Revision, Status: rel.Status}
 	obj.Status.Phase = servingv1alpha1.PhaseApplied
 	obj.Status.Message = ""
+	obj.Status.ApplyFailures = nil
 	obj.Status.ObservedGeneration = obj.Generation
 	meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{
 		Type:               servingv1alpha1.ConditionApplied,
@@ -567,7 +581,58 @@ func (r *LLMServiceReconciler) gcRevisions(ctx context.Context, obj *servingv1al
 	return nil
 }
 
+// applyFailureAnnotation is the raw force-conflicts annotation, or empty.
+func applyFailureAnnotation(obj *servingv1alpha1.LLMService) string {
+	return obj.Annotations[servingv1alpha1.AnnotationForceConflicts]
+}
+
+// applyFailuresForCurrent is the persisted count when it belongs to this
+// generation and force-conflicts annotation value.
+func applyFailuresForCurrent(obj *servingv1alpha1.LLMService) *servingv1alpha1.ApplyFailures {
+	got := obj.Status.ApplyFailures
+	if got == nil || got.Generation != obj.Generation || got.ForceConflicts != applyFailureAnnotation(obj) {
+		return nil
+	}
+	return got
+}
+
+// applyFailuresExhausted reports that this generation and force-conflicts
+// value have already reached DefaultApplyFailureLimit.
+func applyFailuresExhausted(obj *servingv1alpha1.LLMService) bool {
+	got := applyFailuresForCurrent(obj)
+	return got != nil && got.Count >= servingv1alpha1.DefaultApplyFailureLimit
+}
+
+// applyRetry reports a later attempt for the current count. The first attempt
+// for a generation and force-conflicts value is not one.
+func applyRetry(obj *servingv1alpha1.LLMService) bool {
+	got := applyFailuresForCurrent(obj)
+	return got != nil && got.Count > 0
+}
+
+// noteApplyFailure records one requeueing failure. A different generation or
+// force-conflicts value starts again at 1.
+func noteApplyFailure(obj *servingv1alpha1.LLMService) {
+	ann := applyFailureAnnotation(obj)
+	got := obj.Status.ApplyFailures
+	if got == nil || got.Generation != obj.Generation || got.ForceConflicts != ann {
+		obj.Status.ApplyFailures = &servingv1alpha1.ApplyFailures{
+			Count:          1,
+			Generation:     obj.Generation,
+			ForceConflicts: ann,
+		}
+		return
+	}
+	got.Count++
+}
+
 func (r *LLMServiceReconciler) fail(ctx context.Context, obj *servingv1alpha1.LLMService, condType, reason string, cause error, requeue bool) (ctrl.Result, error) {
+	if requeue {
+		noteApplyFailure(obj)
+		if applyFailuresExhausted(obj) {
+			requeue = false
+		}
+	}
 	logf.FromContext(ctx).Error(cause, "Failed to reconcile LLMService", "reason", reason)
 	obj.Status.Phase = servingv1alpha1.PhaseFailed
 	obj.Status.Message = cause.Error()

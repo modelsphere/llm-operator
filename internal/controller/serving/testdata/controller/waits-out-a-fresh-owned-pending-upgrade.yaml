@@ -34,6 +34,8 @@ steps:
       message:
         contains:
           - pending-upgrade
+      applyFailures:
+        absent: true
   - action: reconcile
     expect:
       requeue:
