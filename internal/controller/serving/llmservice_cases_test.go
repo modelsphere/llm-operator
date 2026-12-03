@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,6 +34,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -72,6 +74,7 @@ type serviceStep struct {
 	InstallErr     *string            `json:"installErr,omitempty"`
 	UpgradeErr     *string            `json:"upgradeErr,omitempty"`
 	GetErr         *string            `json:"getErr,omitempty"`
+	ErrKind        string             `json:"errKind,omitempty"`
 	KeepFailed     *bool              `json:"keepFailed,omitempty"`
 	Repos          []string           `json:"repos,omitempty"`
 	Status         *statusSpec        `json:"status,omitempty"`
@@ -128,10 +131,11 @@ type routeInput struct {
 }
 
 type statusSpec struct {
-	Phase      string               `json:"phase,omitempty"`
-	ChartName  string               `json:"chartName,omitempty"`
-	Conditions []conditionSpec      `json:"conditions,omitempty"`
-	Deletion   *deletionStatusInput `json:"deletion,omitempty"`
+	Phase         string               `json:"phase,omitempty"`
+	ChartName     string               `json:"chartName,omitempty"`
+	Conditions    []conditionSpec      `json:"conditions,omitempty"`
+	Deletion      *deletionStatusInput `json:"deletion,omitempty"`
+	ApplyFailures *applyFailuresExpect `json:"applyFailures,omitempty"`
 }
 
 type deletionStatusInput struct {
@@ -155,46 +159,47 @@ type conditionSpec struct {
 }
 
 type expectSpec struct {
-	Mid                  *expectSpec        `json:"mid,omitempty"`
-	Error                *bool              `json:"error,omitempty"`
-	ErrorContains        string             `json:"errorContains,omitempty"`
-	Installs             *int               `json:"installs,omitempty"`
-	Upgrades             *int               `json:"upgrades,omitempty"`
-	Gets                 *int               `json:"gets,omitempty"`
-	Uninstalls           *int               `json:"uninstalls,omitempty"`
-	Rollbacks            *int               `json:"rollbacks,omitempty"`
-	LastRollback         *int               `json:"lastRollback,omitempty"`
-	HelmTouched          *int               `json:"helmTouched,omitempty"`
-	ListCalls            *int               `json:"listCalls,omitempty"`
-	LastForce            *bool              `json:"lastForce,omitempty"`
-	LastSkipSchema       *bool              `json:"lastSkipSchemaValidation,omitempty"`
-	GetsUnchanged        *bool              `json:"getsUnchanged,omitempty"`
-	UpgradesUnchanged    *bool              `json:"upgradesUnchanged,omitempty"`
-	Phase                string             `json:"phase,omitempty"`
-	ChartVersion         string             `json:"chartVersion,omitempty"`
-	ReResolve            *string            `json:"reResolve,omitempty"`
-	AppliedHash          *hashExpect        `json:"appliedHash,omitempty"`
-	HelmRevision         *int               `json:"helmRevision,omitempty"`
-	ObservedGeneration   string             `json:"observedGeneration,omitempty"`
-	Generation           *int64             `json:"generation,omitempty"`
-	History              *historyExpect     `json:"history,omitempty"`
-	Conditions           []conditionSpec    `json:"conditions,omitempty"`
-	ReleaseUID           string             `json:"releaseUID,omitempty"`
-	Release              *releaseExpect     `json:"release,omitempty"`
-	NotFound             *bool              `json:"notFound,omitempty"`
-	Message              *messageExpect     `json:"message,omitempty"`
-	DistinctRevisions    *int               `json:"distinctRevisions,omitempty"`
-	Snapshots            []snapshotExpect   `json:"snapshots,omitempty"`
-	Requeue              *requeueExpect     `json:"requeue,omitempty"`
-	EventContains        string             `json:"eventContains,omitempty"`
-	EventsContain        []string           `json:"eventsContain,omitempty"`
-	Finalizer            string             `json:"finalizer,omitempty"`
-	Deletion             *deletionExpect    `json:"deletion,omitempty"`
-	Route                *routeExpect       `json:"route,omitempty"`
-	ClusterPods          []clusterPodExpect `json:"clusterPods,omitempty"`
-	PlantedRevisionUsed  *bool              `json:"plantedRevisionUsed,omitempty"`
-	CapturedRevisionGone *bool              `json:"capturedRevisionGone,omitempty"`
-	LatestRevisionExists *bool              `json:"latestRevisionExists,omitempty"`
+	Mid                  *expectSpec          `json:"mid,omitempty"`
+	Error                *bool                `json:"error,omitempty"`
+	ErrorContains        string               `json:"errorContains,omitempty"`
+	Installs             *int                 `json:"installs,omitempty"`
+	Upgrades             *int                 `json:"upgrades,omitempty"`
+	Gets                 *int                 `json:"gets,omitempty"`
+	Uninstalls           *int                 `json:"uninstalls,omitempty"`
+	Rollbacks            *int                 `json:"rollbacks,omitempty"`
+	LastRollback         *int                 `json:"lastRollback,omitempty"`
+	HelmTouched          *int                 `json:"helmTouched,omitempty"`
+	ListCalls            *int                 `json:"listCalls,omitempty"`
+	LastForce            *bool                `json:"lastForce,omitempty"`
+	LastSkipSchema       *bool                `json:"lastSkipSchemaValidation,omitempty"`
+	GetsUnchanged        *bool                `json:"getsUnchanged,omitempty"`
+	UpgradesUnchanged    *bool                `json:"upgradesUnchanged,omitempty"`
+	Phase                string               `json:"phase,omitempty"`
+	ChartVersion         string               `json:"chartVersion,omitempty"`
+	ReResolve            *string              `json:"reResolve,omitempty"`
+	AppliedHash          *hashExpect          `json:"appliedHash,omitempty"`
+	HelmRevision         *int                 `json:"helmRevision,omitempty"`
+	ObservedGeneration   string               `json:"observedGeneration,omitempty"`
+	Generation           *int64               `json:"generation,omitempty"`
+	History              *historyExpect       `json:"history,omitempty"`
+	Conditions           []conditionSpec      `json:"conditions,omitempty"`
+	ReleaseUID           string               `json:"releaseUID,omitempty"`
+	Release              *releaseExpect       `json:"release,omitempty"`
+	NotFound             *bool                `json:"notFound,omitempty"`
+	Message              *messageExpect       `json:"message,omitempty"`
+	ApplyFailures        *applyFailuresExpect `json:"applyFailures,omitempty"`
+	DistinctRevisions    *int                 `json:"distinctRevisions,omitempty"`
+	Snapshots            []snapshotExpect     `json:"snapshots,omitempty"`
+	Requeue              *requeueExpect       `json:"requeue,omitempty"`
+	EventContains        string               `json:"eventContains,omitempty"`
+	EventsContain        []string             `json:"eventsContain,omitempty"`
+	Finalizer            string               `json:"finalizer,omitempty"`
+	Deletion             *deletionExpect      `json:"deletion,omitempty"`
+	Route                *routeExpect         `json:"route,omitempty"`
+	ClusterPods          []clusterPodExpect   `json:"clusterPods,omitempty"`
+	PlantedRevisionUsed  *bool                `json:"plantedRevisionUsed,omitempty"`
+	CapturedRevisionGone *bool                `json:"capturedRevisionGone,omitempty"`
+	LatestRevisionExists *bool                `json:"latestRevisionExists,omitempty"`
 }
 
 type hashExpect struct {
@@ -231,6 +236,13 @@ type messageExpect struct {
 	Contains    []string `json:"contains,omitempty"`
 	Equals      string   `json:"equals,omitempty"`
 	NotContains []string `json:"notContains,omitempty"`
+}
+
+type applyFailuresExpect struct {
+	Count          *int32  `json:"count,omitempty"`
+	Generation     string  `json:"generation,omitempty"`
+	ForceConflicts *string `json:"forceConflicts,omitempty"`
+	Absent         bool    `json:"absent,omitempty"`
 }
 
 type snapshotExpect struct {
@@ -721,10 +733,10 @@ func (c *caseRun) setVersions(step serviceStep) {
 
 func (c *caseRun) setHelm(step serviceStep) {
 	if step.InstallErr != nil {
-		c.h.installErr = errFrom(*step.InstallErr)
+		c.h.installErr = applyErr(*step.InstallErr, step.ErrKind)
 	}
 	if step.UpgradeErr != nil {
-		c.h.upgradeErr = errFrom(*step.UpgradeErr)
+		c.h.upgradeErr = applyErr(*step.UpgradeErr, step.ErrKind)
 	}
 	if step.GetErr != nil {
 		c.h.getErr = errFrom(*step.GetErr)
@@ -741,6 +753,44 @@ func errFrom(msg string) error {
 	return errors.New(msg)
 }
 
+// applyErr builds an Install or Upgrade error. An empty msg clears it, and an
+// empty kind is errors.New, so an existing installErr string is unchanged.
+// fieldManager is a Helm-wrapped field-manager conflict. resourceVersion is a
+// Helm-wrapped resourceVersion conflict.
+func applyErr(msg, kind string) error {
+	if msg == "" {
+		return nil
+	}
+	switch kind {
+	case "":
+		return errors.New(msg)
+	case "fieldManager":
+		return helmFieldManagerConflict(msg)
+	case "resourceVersion":
+		return helmResourceVersionConflict(msg)
+	default:
+		Fail("unsupported errKind " + kind)
+		return nil
+	}
+}
+
+// helmFieldManagerConflict is Helm's server-side apply wrap around
+// apierrors.NewApplyConflict.
+func helmFieldManagerConflict(msg string) error {
+	status := apierrors.NewApplyConflict([]metav1.StatusCause{{
+		Type:    metav1.CauseTypeFieldManagerConflict,
+		Message: `conflict with "kubectl"`,
+		Field:   ".spec.replicas",
+	}}, msg)
+	return fmt.Errorf("conflict occurred while applying object %s/%s %s: %w", "default", "qwen", "apps/v1, Kind=Deployment", status)
+}
+
+// helmResourceVersionConflict is the same Helm wrap around a resourceVersion 409.
+func helmResourceVersionConflict(msg string) error {
+	status := apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, "qwen", errors.New(msg))
+	return fmt.Errorf("conflict occurred while applying object %s/%s %s: %w", "default", "qwen", "apps/v1, Kind=Deployment", status)
+}
+
 func (c *caseRun) setStatus(step serviceStep) {
 	Expect(step.Status).NotTo(BeNil())
 	obj := fetch(c.ns, c.name)
@@ -753,10 +803,35 @@ func (c *caseRun) setStatus(step serviceStep) {
 	if step.Status.Deletion != nil {
 		obj.Status.Deletion = deletionStatusFrom(step.Status.Deletion)
 	}
+	if step.Status.ApplyFailures != nil {
+		obj.Status.ApplyFailures = applyFailuresFrom(obj, step.Status.ApplyFailures)
+	}
 	for _, cond := range step.Status.Conditions {
 		meta.SetStatusCondition(&obj.Status.Conditions, conditionFrom(obj, cond))
 	}
 	Expect(k8sClient.Status().Update(ctx, obj)).To(Succeed())
+}
+
+func applyFailuresFrom(obj *servingv1alpha1.LLMService, in *applyFailuresExpect) *servingv1alpha1.ApplyFailures {
+	if in.Absent {
+		return nil
+	}
+	out := &servingv1alpha1.ApplyFailures{}
+	if in.Count != nil {
+		out.Count = *in.Count
+	}
+	switch in.Generation {
+	case "", "current":
+		out.Generation = obj.Generation
+	default:
+		n, err := strconv.ParseInt(in.Generation, 10, 64)
+		Expect(err).NotTo(HaveOccurred())
+		out.Generation = n
+	}
+	if in.ForceConflicts != nil {
+		out.ForceConflicts = *in.ForceConflicts
+	}
+	return out
 }
 
 func deletionStatusFrom(in *deletionStatusInput) *servingv1alpha1.DeletionStatus {
@@ -959,6 +1034,9 @@ func (e *expectSpec) wantsObject() bool {
 	if len(e.Conditions) > 0 || e.ReleaseUID != "" || e.Message != nil || e.Finalizer != "" || e.Deletion != nil {
 		return true
 	}
+	if e.ApplyFailures != nil {
+		return true
+	}
 	if e.DistinctRevisions != nil || len(e.Snapshots) > 0 || e.PlantedRevisionUsed != nil {
 		return true
 	}
@@ -984,9 +1062,37 @@ func (c *caseRun) checkObject(exp *expectSpec, got *servingv1alpha1.LLMService) 
 	c.checkConditions(exp.Conditions, got)
 	c.checkReleaseUID(exp.ReleaseUID, got)
 	c.checkMessage(exp.Message, got)
+	c.checkApplyFailures(exp.ApplyFailures, got)
 	c.checkDeletion(exp.Deletion, got)
 	c.checkFinalizer(exp.Finalizer, got)
 	c.checkRevisions(exp, got)
+}
+
+func (c *caseRun) checkApplyFailures(exp *applyFailuresExpect, got *servingv1alpha1.LLMService) {
+	if exp == nil {
+		return
+	}
+	if exp.Absent {
+		Expect(got.Status.ApplyFailures).To(BeNil())
+		return
+	}
+	Expect(got.Status.ApplyFailures).NotTo(BeNil())
+	gotFailures := got.Status.ApplyFailures
+	if exp.Count != nil {
+		Expect(gotFailures.Count).To(Equal(*exp.Count))
+	}
+	switch exp.Generation {
+	case "":
+	case "current":
+		Expect(gotFailures.Generation).To(Equal(got.Generation))
+	default:
+		n, err := strconv.ParseInt(exp.Generation, 10, 64)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(gotFailures.Generation).To(Equal(n))
+	}
+	if exp.ForceConflicts != nil {
+		Expect(gotFailures.ForceConflicts).To(Equal(*exp.ForceConflicts))
+	}
 }
 
 func (c *caseRun) checkHash(exp *hashExpect, got *servingv1alpha1.LLMService) {

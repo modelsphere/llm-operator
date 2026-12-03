@@ -65,6 +65,9 @@ All fields are optional strings. They are descriptive only: labels, printer colu
 | `observedGeneration` | int64 | `metadata.generation` last reconciled to a terminal outcome. It stays at the previous generation while `Applying`. |
 | `conditions` | []metav1.Condition | `Applied` and `Adopted`. See [Conditions and events](#conditions-and-events). |
 | `message` | string | The error when `phase` is `Failed`; empty otherwise. |
+| `applyFailures.count` | int32 | Requeueing failures recorded for `applyFailures.generation` and `applyFailures.forceConflicts`. The controller stops retrying at 5. |
+| `applyFailures.generation` | int64 | The `metadata.generation` this count belongs to. |
+| `applyFailures.forceConflicts` | string | The `serving.modelsphere.dev/force-conflicts` value this count belongs to. Empty when the annotation is unset. A new generation or a different value starts a new count. Cleared on a successful apply. |
 | `chart.name`, `chart.version` | string | The chart and the exact version the release is pinned to. |
 | `chart.reResolve` | string | The `serving.modelsphere.dev/re-resolve` value already honored. Only a different non-empty value re-resolves. |
 | `appliedHash` | string | `sha256:` plus the hex SHA-256 of the JSON object `{chart:{name,version}, values}` with sorted keys. |
@@ -206,7 +209,7 @@ A layer with no `values`, or `values: null`, contributes nothing.
 | `serving.modelsphere.dev/deletion-max-wait` | Overrides `spec.deletion.maxWait`. Read again on every pass. `0s` stops waiting. |
 | `serving.modelsphere.dev/route-settle` | Overrides `spec.deletion.routeSettle`. `0s` skips the settle wait. |
 | `serving.modelsphere.dev/force-delete-after` | Overrides `spec.deletion.forceDeleteAfter`. `0s` force-deletes a terminating pod on the next pass. |
-| `serving.modelsphere.dev/force-conflicts: "<generation>"` | Force field-manager conflicts on the apply for that generation only. Any other value is ignored. Recorded as `forceConflicts` in `status.history`. |
+| `serving.modelsphere.dev/force-conflicts: "<generation>"` | Force field-manager conflicts on the apply for that generation only. Any other value is ignored for Helm. Recorded as `forceConflicts` in `status.history`. A change to this value starts a new apply-failure count. |
 | `serving.modelsphere.dev/re-resolve: "<any new value>"` | Drop the pinned chart version once and resolve `spec.chart.version` to the newest version in range. See [Chart version](#chart-version). |
 | `serving.modelsphere.dev/skip-schema-validation: "true"` | Install and upgrade without checking the merged values against the chart's `values.schema.json` (helm's `--skip-schema-validation`), for every apply while set. Any other value leaves the check on. An escape hatch for values the schema refuses. Not part of the applied hash: turning it on re-applies only a release whose last apply did not succeed. |
 | `swiss.modelsphere.dev/*` | Copied into each history entry and ControllerRevision. Otherwise ignored. |
@@ -224,7 +227,7 @@ Annotation changes trigger a reconcile, as do generation changes and deletion. S
 - **Owned**: the release's uid label, or `status.releaseUID`, equals the object's UID. It decides whether a pending release is recovered or left alone, and whether a release this object never recorded is applied or adopted. Condition reasons are not ownership.
 - **Uninstalled on delete**: the release's uid label equals the object's UID; or, when the release has no uid label, the object has `status.history`. `status.releaseUID` alone is not enough, since it is claimed before a first install that may never have stored a release.
 
-A chart-list, credentials, or Helm read error retries with backoff and does not decide Drift.
+A chart-list, credentials, or Helm read error retries with backoff, up to 5 for this generation and force-conflicts value, and does not decide Drift.
 
 ## Reconcile
 
@@ -232,20 +235,21 @@ A chart-list, credentials, or Helm read error retries with backoff and does not 
 2. The object is deleting. See [Staged deletion](#staged-deletion). Orphan and a release this object never installed or adopted still skip that and drop the finalizer immediately. A kept release emits `KeptRelease`.
 3. Add finalizer `serving.modelsphere.dev/finalizer`.
 4. `spec.chart.repo` is not allowed by `--llmservice-allowed-chart-repos`: `phase: Failed`, `Applied=False` reason `ChartRepoNotAllowed`. Nothing is fetched or applied, and nothing is retried until the spec or annotations change.
-5. Read the credentials Secret, then resolve `spec.chart.version` with the same rule as swiss `chart.Resolve`: an exact version; else the pinned `status.chart.version` while the range allows it, unless a new `serving.modelsphere.dev/re-resolve` value skips the pin; else the newest version the repository lists. An error sets `phase: Failed`, `Applied=False` reason `ChartResolveFailed`, and retries with backoff.
-6. Merge layers and hash them with the resolved chart. The same hash as `status.appliedHash` sets `phase: Applied`, `observedGeneration`, and `status.chart.reResolve` when those are stale, then stops, with no new history entry.
-7. Get the release. An error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, and retries with backoff.
+5. Read the credentials Secret, then resolve `spec.chart.version` with the same rule as swiss `chart.Resolve`: an exact version; else the pinned `status.chart.version` while the range allows it, unless a new `serving.modelsphere.dev/re-resolve` value skips the pin; else the newest version the repository lists. An error sets `phase: Failed`, `Applied=False` reason `ChartResolveFailed`, records `status.applyFailures`, and retries with backoff until that count reaches 5.
+6. Merge layers and hash them with the resolved chart. The same hash as `status.appliedHash` sets `phase: Applied`, `observedGeneration`, and `status.chart.reResolve` when those are stale, clears `status.applyFailures`, then stops, with no new history entry.
+7. Get the release. An error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, records `status.applyFailures`, and retries with backoff until that count reaches 5.
 8. A `pending-install`, `pending-upgrade`, or `pending-rollback` release is not upgraded in place. Its age is the release's last-deployed time.
    - Not owned: `phase: Failed`, `Applied=False` reason `PendingRelease`, requeue after 1m. No Helm write.
    - Owned and younger than `--llmservice-pending-timeout`: `phase: Applying`, `Applied=False` reason `OperationInProgress`, requeue after the time remaining, at least 15s. No Helm write.
-   - Owned and older: recover, emit `RecoveredPendingRelease`, then apply in the same reconcile. `pending-install` is uninstalled. `pending-upgrade` and `pending-rollback` roll back to the newest `deployed` revision, or are uninstalled when history has none.
-9. `appliedHash` and `history` are empty and a release exists:
-   - Owned: apply (step 10). This is an install whose status was wiped.
-   - Not owned and `deployed`: adopt. The release's chart name, chart version, and user-supplied values must equal the resolved chart and merged layers after a JSON round trip. Equal: record the apply as `Adopted` with no Helm call. Not equal: `Drift`, naming the chart and/or values; no retry until the spec or annotations change.
-   - Not owned and anything else: `Drift`, `release is <status>, not deployed`; no retry until the spec or annotations change.
-10. Apply: set `phase: Applying` and write `status.releaseUID`, then install or upgrade. An owned `failed` release is upgraded when some revision is `deployed`, otherwise uninstalled and installed. Helm uses server-side apply as field manager `llm-operator-helm`, a 5m timeout, and no resource wait (`HookOnlyStrategy`, the same outcome as `wait: false`). A Helm error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, and retries with backoff.
+   - Owned and older: recover, emit `RecoveredPendingRelease`, then apply in the same reconcile, unless `status.applyFailures` is already at 5 for this generation and force-conflicts value: then stay `Failed` and do not apply. `pending-install` is uninstalled. `pending-upgrade` and `pending-rollback` roll back to the newest `deployed` revision, or are uninstalled when history has none.
+9. `appliedHash` and `history` are empty, a release exists, and this object does not own it:
+   - `deployed`: adopt. The release's chart name, chart version, and user-supplied values must equal the resolved chart and merged layers after a JSON round trip. Equal: record the apply as `Adopted` with no Helm call. Not equal: `Drift`, naming the chart and/or values; no retry until the spec or annotations change.
+   - Anything else: `Drift`, `release is <status>, not deployed`; no retry until the spec or annotations change.
+   An owned release is applied in step 11. This is an install whose status was wiped.
+10. If `status.applyFailures` already counts 5 for this generation and the current `serving.modelsphere.dev/force-conflicts` value, stop. Leave `phase: Failed` and do not install or upgrade. A new generation, or a different value of that annotation, starts a new count.
+11. Apply. The first attempt for this count sets `phase: Applying` and writes `status.releaseUID`, then installs or upgrades. A later attempt for the same count stays `phase: Failed` and does not write `Applying`, then still installs or upgrades. An owned `failed` release is upgraded when some revision is `deployed`, otherwise uninstalled and installed. Helm uses server-side apply as field manager `llm-operator-helm`, a 5m timeout, and no resource wait (`HookOnlyStrategy`, the same outcome as `wait: false`). A Helm error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, records `status.applyFailures`, and retries with backoff. The fifth failure stays `Failed` and is not retried until the generation or the force-conflicts annotation changes. A `pending-*` wait is not one of the five, and neither is a conflict writing this object's own status.
 
-A successful install, upgrade, or adoption writes a ControllerRevision, prepends a `status.history` entry, and sets `status.chart`, `appliedHash`, `releaseUID`, `helm`, `phase: Applied`, and `observedGeneration`.
+A successful install, upgrade, or adoption writes a ControllerRevision, prepends a `status.history` entry, sets `status.chart`, `appliedHash`, `releaseUID`, `helm`, `phase: Applied`, and `observedGeneration`, and clears `status.applyFailures`.
 
 ## Staged deletion
 
@@ -299,9 +303,9 @@ Condition `Deleting` uses the same reasons as the events: `RouteRemoving`, `Rout
 | `Upgraded` | `Applied=True` | `Applied` | — | `Upgraded` |
 | `Adopted` | `Applied=True`, `Adopted=True` | `Applied` | — | `Adopted` |
 | `ChartRepoNotAllowed` | `Applied=False` | `Failed` | On the next spec or annotation change | — |
-| `ChartResolveFailed` | `Applied=False` | `Failed` | Backoff | — |
-| `Failed` | `Applied=False` | `Failed` | Backoff | — |
-| `ApplyFailed` | `Applied=False` | `Failed` | Backoff | `ApplyFailed` (Warning) |
+| `ChartResolveFailed` | `Applied=False` | `Failed` | Backoff, up to 5 for this generation and force-conflicts value | — |
+| `Failed` | `Applied=False` | `Failed` | Backoff, up to 5 for this generation and force-conflicts value | — |
+| `ApplyFailed` | `Applied=False` | `Failed` | Backoff, up to 5 for this generation and force-conflicts value, then on the next generation or force-conflicts change. Retries stay `Failed` and do not flip back to `Applying` | `ApplyFailed` (Warning) |
 | `Drift` | `Applied=False`, `Adopted=False` | `Failed` | On the next spec or annotation change | `Drift` (Warning) |
 | `PendingRelease` | `Applied=False` | `Failed` | After 1m | — |
 | `OperationInProgress` | `Applied=False` | `Applying` | After the time remaining, at least 15s | — |

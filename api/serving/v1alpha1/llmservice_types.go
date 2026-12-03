@@ -131,6 +131,10 @@ const (
 
 	// DefaultHistoryLimit is how many status.history entries are kept, newest first.
 	DefaultHistoryLimit = 10
+
+	// DefaultApplyFailureLimit is how many requeueing failures are tried for one
+	// generation and force-conflicts annotation value before the object stays Failed.
+	DefaultApplyFailureLimit = 5
 )
 
 // Phase is the high-level reconciliation state of an LLMService.
@@ -408,6 +412,13 @@ type LLMServiceStatus struct {
 	// +optional
 	Message string `json:"message,omitempty"`
 
+	// applyFailures counts requeueing failures for one generation and
+	// force-conflicts annotation value. The controller stops retrying when
+	// count reaches DefaultApplyFailureLimit (5). A new generation or a change
+	// to that annotation starts a new count. Cleared on a successful apply.
+	// +optional
+	ApplyFailures *ApplyFailures `json:"applyFailures,omitempty"`
+
 	// chart is the chart name and the exact version spec.chart.version
 	// resolved to.
 	// +optional
@@ -437,6 +448,25 @@ type LLMServiceStatus struct {
 	// deletion is the staged teardown observed while the object is deleting.
 	// +optional
 	Deletion *DeletionStatus `json:"deletion,omitempty"`
+}
+
+// ApplyFailures counts failed attempts for the current generation.
+// The controller stops retrying when Count reaches DefaultApplyFailureLimit (5).
+// A new generation or a change to the force-conflicts annotation starts a new count.
+type ApplyFailures struct {
+	// count is how many requeueing failures are recorded for generation and
+	// forceConflicts.
+	// +optional
+	Count int32 `json:"count,omitempty"`
+
+	// generation is the metadata.generation this count belongs to.
+	// +optional
+	Generation int64 `json:"generation,omitempty"`
+
+	// forceConflicts is the serving.modelsphere.dev/force-conflicts value this
+	// count belongs to. Empty when the annotation is unset.
+	// +optional
+	ForceConflicts string `json:"forceConflicts,omitempty"`
 }
 
 // DeletionStatus is the observed staged teardown of an LLMService.
