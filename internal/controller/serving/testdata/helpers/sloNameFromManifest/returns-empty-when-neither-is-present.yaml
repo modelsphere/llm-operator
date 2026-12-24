@@ -1,0 +1,17 @@
+name: returns-empty-when-neither-is-present
+description: no LLMSLORequirement and no ModelRoute SLO name returns empty
+inputs:
+  manifest: |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: cm
+    ---
+    apiVersion: routing.modelsphere.dev/v1alpha1
+    kind: ModelRoute
+    metadata:
+      name: qwen
+    spec:
+      model: qwen
+expected:
+  name: ""

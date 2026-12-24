@@ -518,6 +518,17 @@ spec:
                   release label serving.modelsphere.dev/llmservice-uid equal to that uid.
                   A later condition change does not drop the claim.
                 type: string
+              slo:
+                description: |-
+                  slo is the SLO requirement this service uses, read from the rendered
+                  helm manifest.
+                properties:
+                  name:
+                    description: |-
+                      name is the LLMSLORequirement name (may be "ns/name" when the route
+                      references one in another namespace).
+                    type: string
+                type: object
             type: object
         required:
         - spec

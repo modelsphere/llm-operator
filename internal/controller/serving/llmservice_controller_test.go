@@ -96,6 +96,8 @@ type fakeHelm struct {
 	keepFailed bool
 	// hold blocks Install and Upgrade until closed. entered is signaled first.
 	hold, entered chan struct{}
+	// manifest is copied onto the release Install and Upgrade return.
+	manifest string
 }
 
 func (f *fakeHelm) slot(ns, name string) string { return ns + "/" + name }
@@ -184,7 +186,7 @@ func (f *fakeHelm) Install(_ context.Context, ns, name string, ch helm.ChartRef,
 	}
 	rel := &helm.Release{
 		Revision: 1, Status: deployed, ChartName: ch.Name, ChartVersion: ch.Version, Config: values,
-		Labels: opts.Labels, Updated: time.Now(),
+		Labels: opts.Labels, Updated: time.Now(), Manifest: f.manifest,
 	}
 	f.put(ns, name, rel)
 	cp := *rel
@@ -208,7 +210,7 @@ func (f *fakeHelm) Upgrade(_ context.Context, ns, name string, ch helm.ChartRef,
 	}
 	rel := &helm.Release{
 		Revision: rev, Status: deployed, ChartName: ch.Name, ChartVersion: ch.Version, Config: values,
-		Labels: opts.Labels, Updated: time.Now(),
+		Labels: opts.Labels, Updated: time.Now(), Manifest: f.manifest,
 	}
 	f.put(ns, name, rel)
 	cp := *rel

@@ -12,4 +12,4 @@ steps:
     expect:
       installs: 1
       upgrades: 0
-      gets: 1
+      gets: 2

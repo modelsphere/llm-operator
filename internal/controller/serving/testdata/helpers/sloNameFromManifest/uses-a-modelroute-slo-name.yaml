@@ -1,0 +1,13 @@
+name: uses-a-modelroute-slo-name
+description: spec.slo.name is kept exactly, including a namespace
+inputs:
+  manifest: |
+    apiVersion: routing.modelsphere.dev/v1alpha1
+    kind: ModelRoute
+    metadata:
+      name: qwen
+    spec:
+      slo:
+        name: prod/qwen-slo
+expected:
+  name: prod/qwen-slo

@@ -71,6 +71,7 @@ All fields are optional strings. They are descriptive only: labels, printer colu
 | `chart.name`, `chart.version` | string | The chart and the exact version the release is pinned to. |
 | `chart.reResolve` | string | The `serving.modelsphere.dev/re-resolve` value already honored. Only a different non-empty value re-resolves. |
 | `appliedHash` | string | `sha256:` plus the hex SHA-256 of the JSON object `{chart:{name,version}, values}` with sorted keys. |
+| `slo.name` | string | The LLMSLORequirement this service uses, read from the rendered Helm manifest. An `LLMSLORequirement` (`inference.modelsphere.dev` or `inference.x-k8s.io`) supplies its `metadata.name`. Otherwise a rendered ModelRoute `spec.slo.name` is copied as written, including `ns/name`. Absent when the manifest has neither. |
 | `releaseUID` | string | UID of the LLMService that claimed the release. See [Ownership](#ownership). |
 | `helm.revision`, `helm.status` | int, string | The Helm release revision and status last observed. |
 | `history` | []object | Successful applies, newest first, capped by `--llmservice-history-limit`. See below. |
@@ -236,7 +237,7 @@ A chart-list, credentials, or Helm read error retries with backoff, up to 5 for 
 3. Add finalizer `serving.modelsphere.dev/finalizer`.
 4. `spec.chart.repo` is not allowed by `--llmservice-allowed-chart-repos`: `phase: Failed`, `Applied=False` reason `ChartRepoNotAllowed`. Nothing is fetched or applied, and nothing is retried until the spec or annotations change.
 5. Read the credentials Secret, then resolve `spec.chart.version` with the same rule as swiss `chart.Resolve`: an exact version; else the pinned `status.chart.version` while the range allows it, unless a new `serving.modelsphere.dev/re-resolve` value skips the pin; else the newest version the repository lists. An error sets `phase: Failed`, `Applied=False` reason `ChartResolveFailed`, records `status.applyFailures`, and retries with backoff until that count reaches 5.
-6. Merge layers and hash them with the resolved chart. The same hash as `status.appliedHash` sets `phase: Applied`, `observedGeneration`, and `status.chart.reResolve` when those are stale, clears `status.applyFailures`, then stops, with no new history entry.
+6. Merge layers and hash them with the resolved chart. The same hash as `status.appliedHash` sets `phase: Applied`, `observedGeneration`, and `status.chart.reResolve` when those are stale, clears `status.applyFailures`, then stops, with no new history entry. It also sets `status.slo` from the current release manifest when the release is available and that value differs.
 7. Get the release. An error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, records `status.applyFailures`, and retries with backoff until that count reaches 5.
 8. A `pending-install`, `pending-upgrade`, or `pending-rollback` release is not upgraded in place. Its age is the release's last-deployed time.
    - Not owned: `phase: Failed`, `Applied=False` reason `PendingRelease`, requeue after 1m. No Helm write.
@@ -249,7 +250,7 @@ A chart-list, credentials, or Helm read error retries with backoff, up to 5 for 
 10. If `status.applyFailures` already counts 5 for this generation and the current `serving.modelsphere.dev/force-conflicts` value, stop. Leave `phase: Failed` and do not install or upgrade. A new generation, or a different value of that annotation, starts a new count.
 11. Apply. The first attempt for this count sets `phase: Applying` and writes `status.releaseUID`, then installs or upgrades. A later attempt for the same count stays `phase: Failed` and does not write `Applying`, then still installs or upgrades. An owned `failed` release is upgraded when some revision is `deployed`, otherwise uninstalled and installed. Helm uses server-side apply as field manager `llm-operator-helm`, a 5m timeout, and no resource wait (`HookOnlyStrategy`, the same outcome as `wait: false`). A Helm error sets `phase: Failed`, `Applied=False` reason `ApplyFailed`, records `status.applyFailures`, and retries with backoff. The fifth failure stays `Failed` and is not retried until the generation or the force-conflicts annotation changes. A `pending-*` wait is not one of the five, and neither is a conflict writing this object's own status.
 
-A successful install, upgrade, or adoption writes a ControllerRevision, prepends a `status.history` entry, sets `status.chart`, `appliedHash`, `releaseUID`, `helm`, `phase: Applied`, and `observedGeneration`, and clears `status.applyFailures`.
+A successful install, upgrade, or adoption writes a ControllerRevision, prepends a `status.history` entry, sets `status.chart`, `appliedHash`, `releaseUID`, `helm`, `status.slo`, `phase: Applied`, and `observedGeneration`, and clears `status.applyFailures`. `status.slo` is taken from the rendered manifest.
 
 ## Staged deletion
 

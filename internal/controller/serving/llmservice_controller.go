@@ -470,6 +470,14 @@ func (r *LLMServiceReconciler) finishApplied(ctx context.Context, obj *servingv1
 		obj.Status.Chart.ReResolve != reResolve ||
 		obj.Status.ApplyFailures != nil ||
 		cond == nil || cond.Status != metav1.ConditionTrue
+	// Read the release once and fill status.slo when its manifest differs.
+	// A missing release leaves status.slo as it is. A read error is returned
+	// after any other status update so the reconcile retries; the object is
+	// not marked Failed.
+	rel, getErr := r.Helm.Get(ctx, obj.Namespace, obj.Name)
+	if getErr == nil && rel != nil && setSLOStatus(ctx, obj, rel.Manifest) {
+		changed = true
+	}
 	if changed {
 		if cond == nil || cond.Status != metav1.ConditionTrue {
 			meta.SetStatusCondition(&obj.Status.Conditions, metav1.Condition{
@@ -487,6 +495,9 @@ func (r *LLMServiceReconciler) finishApplied(ctx context.Context, obj *servingv1
 		if err := r.updateStatus(ctx, obj); err != nil {
 			return ctrl.Result{}, err
 		}
+	}
+	if getErr != nil {
+		return ctrl.Result{}, getErr
 	}
 	if err := r.gcRevisions(ctx, obj); err != nil {
 		return ctrl.Result{}, err
@@ -537,6 +548,7 @@ func (r *LLMServiceReconciler) recordSuccess(ctx context.Context, obj *servingv1
 		Reason:             reason,
 		ObservedGeneration: obj.Generation,
 	})
+	setSLOStatus(ctx, obj, rel.Manifest)
 	if err := r.updateStatus(ctx, obj); err != nil {
 		return err
 	}

@@ -440,6 +440,11 @@ type LLMServiceStatus struct {
 	// +optional
 	Helm HelmStatus `json:"helm,omitempty"`
 
+	// slo is the SLO requirement this service uses, read from the rendered
+	// helm manifest.
+	// +optional
+	SLO *LLMServiceSLOStatus `json:"slo,omitempty"`
+
 	// history records applies, newest first. The controller keeps the most
 	// recent DefaultHistoryLimit (10) entries.
 	// +optional
@@ -448,6 +453,14 @@ type LLMServiceStatus struct {
 	// deletion is the staged teardown observed while the object is deleting.
 	// +optional
 	Deletion *DeletionStatus `json:"deletion,omitempty"`
+}
+
+// LLMServiceSLOStatus is the SLO requirement named by the rendered release.
+type LLMServiceSLOStatus struct {
+	// name is the LLMSLORequirement name (may be "ns/name" when the route
+	// references one in another namespace).
+	// +optional
+	Name string `json:"name,omitempty"`
 }
 
 // ApplyFailures counts failed attempts for the current generation.

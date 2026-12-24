@@ -1,0 +1,43 @@
+name: fills-status-slo-when-the-applied-hash-is-unchanged
+description: fills status.slo when the applied hash is unchanged
+steps:
+  - action: create
+    version: "0.8.6"
+    finalizers:
+      - serving.modelsphere.dev/finalizer
+  - action: setStatus
+    status:
+      phase: Applied
+      chartName: sglang
+      chartVersion: "0.8.6"
+      appliedHash: computed
+      conditions:
+        - type: Applied
+          status: "True"
+          reason: Installed
+          observedGeneration: current
+  - action: putRelease
+    release:
+      owned: true
+      revision: 4
+      status: deployed
+      manifest: |
+        apiVersion: inference.modelsphere.dev/v1alpha1
+        kind: LLMSLORequirement
+        metadata:
+          name: legacy-slo
+  - action: reconcile
+    expect:
+      installs: 0
+      upgrades: 0
+      gets: 1
+      phase: Applied
+      slo:
+        name: legacy-slo
+  - action: reconcile
+    expect:
+      installs: 0
+      upgrades: 0
+      gets: 2
+      slo:
+        name: legacy-slo

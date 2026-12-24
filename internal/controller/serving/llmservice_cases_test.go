@@ -42,6 +42,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	servingv1alpha1 "github.com/modelsphere/llm-operator/api/serving/v1alpha1"
+	"github.com/modelsphere/llm-operator/internal/chart"
 	"github.com/modelsphere/llm-operator/internal/helm"
 	"github.com/modelsphere/llm-operator/internal/testutil/cases"
 )
@@ -85,6 +86,7 @@ type serviceStep struct {
 	Node           *nodeInput         `json:"node,omitempty"`
 	Route          *routeInput        `json:"route,omitempty"`
 	Advance        *cases.Duration    `json:"advance,omitempty"`
+	Manifest       *string            `json:"manifest,omitempty"`
 }
 
 type layerSpec struct {
@@ -133,6 +135,8 @@ type routeInput struct {
 type statusSpec struct {
 	Phase         string               `json:"phase,omitempty"`
 	ChartName     string               `json:"chartName,omitempty"`
+	ChartVersion  string               `json:"chartVersion,omitempty"`
+	AppliedHash   string               `json:"appliedHash,omitempty"`
 	Conditions    []conditionSpec      `json:"conditions,omitempty"`
 	Deletion      *deletionStatusInput `json:"deletion,omitempty"`
 	ApplyFailures *applyFailuresExpect `json:"applyFailures,omitempty"`
@@ -196,6 +200,7 @@ type expectSpec struct {
 	Finalizer            string               `json:"finalizer,omitempty"`
 	Deletion             *deletionExpect      `json:"deletion,omitempty"`
 	Route                *routeExpect         `json:"route,omitempty"`
+	SLO                  *sloExpect           `json:"slo,omitempty"`
 	ClusterPods          []clusterPodExpect   `json:"clusterPods,omitempty"`
 	PlantedRevisionUsed  *bool                `json:"plantedRevisionUsed,omitempty"`
 	CapturedRevisionGone *bool                `json:"capturedRevisionGone,omitempty"`
@@ -281,6 +286,11 @@ type routeExpect struct {
 	NotFound   *bool    `json:"notFound,omitempty"`
 	Deleting   *bool    `json:"deleting,omitempty"`
 	Finalizers []string `json:"finalizers,omitempty"`
+}
+
+type sloExpect struct {
+	Name   string `json:"name,omitempty"`
+	Absent bool   `json:"absent,omitempty"`
 }
 
 type clusterPodExpect struct {
@@ -744,6 +754,9 @@ func (c *caseRun) setHelm(step serviceStep) {
 	if step.KeepFailed != nil {
 		c.h.keepFailed = *step.KeepFailed
 	}
+	if step.Manifest != nil {
+		c.h.manifest = *step.Manifest
+	}
 }
 
 func errFrom(msg string) error {
@@ -799,6 +812,14 @@ func (c *caseRun) setStatus(step serviceStep) {
 	}
 	if step.Status.ChartName != "" {
 		obj.Status.Chart.Name = step.Status.ChartName
+	}
+	if step.Status.ChartVersion != "" {
+		obj.Status.Chart.Version = step.Status.ChartVersion
+	}
+	if step.Status.AppliedHash == "computed" {
+		obj.Status.AppliedHash = hashForStatus(obj)
+	} else if step.Status.AppliedHash != "" {
+		obj.Status.AppliedHash = step.Status.AppliedHash
 	}
 	if step.Status.Deletion != nil {
 		obj.Status.Deletion = deletionStatusFrom(step.Status.Deletion)
@@ -1034,6 +1055,9 @@ func (e *expectSpec) wantsObject() bool {
 	if len(e.Conditions) > 0 || e.ReleaseUID != "" || e.Message != nil || e.Finalizer != "" || e.Deletion != nil {
 		return true
 	}
+	if e.SLO != nil {
+		return true
+	}
 	if e.ApplyFailures != nil {
 		return true
 	}
@@ -1064,8 +1088,38 @@ func (c *caseRun) checkObject(exp *expectSpec, got *servingv1alpha1.LLMService) 
 	c.checkMessage(exp.Message, got)
 	c.checkApplyFailures(exp.ApplyFailures, got)
 	c.checkDeletion(exp.Deletion, got)
+	c.checkSLO(exp.SLO, got)
 	c.checkFinalizer(exp.Finalizer, got)
 	c.checkRevisions(exp, got)
+}
+
+func (c *caseRun) checkSLO(exp *sloExpect, got *servingv1alpha1.LLMService) {
+	if exp == nil {
+		return
+	}
+	if exp.Absent {
+		Expect(got.Status.SLO).To(BeNil())
+		return
+	}
+	Expect(got.Status.SLO).NotTo(BeNil())
+	Expect(got.Status.SLO.Name).To(Equal(exp.Name))
+}
+
+// hashForStatus is the appliedHash reconcileApply would record for obj.
+// An exact spec.chart.version is used as-is. A range uses the pin on
+// status.chart when the chart name matches.
+func hashForStatus(obj *servingv1alpha1.LLMService) string {
+	values, err := mergeLayers(obj.Spec.Layers)
+	Expect(err).NotTo(HaveOccurred())
+	spec, err := chart.ParseSpec(obj.Spec.Chart.Version)
+	Expect(err).NotTo(HaveOccurred())
+	ver := spec.Exact()
+	if ver == "" && obj.Status.Chart.Name == obj.Spec.Chart.Name {
+		ver = obj.Status.Chart.Version
+	}
+	sum, err := appliedHash(obj.Spec.Chart.Name, ver, values)
+	Expect(err).NotTo(HaveOccurred())
+	return sum
 }
 
 func (c *caseRun) checkApplyFailures(exp *applyFailuresExpect, got *servingv1alpha1.LLMService) {

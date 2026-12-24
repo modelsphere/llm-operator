@@ -1,0 +1,19 @@
+name: prefers-the-requirement-over-the-route
+description: an LLMSLORequirement name wins over an earlier ModelRoute
+inputs:
+  manifest: |
+    ---
+    apiVersion: routing.modelsphere.dev/v1alpha1
+    kind: ModelRoute
+    metadata:
+      name: qwen
+    spec:
+      slo:
+        name: other
+    ---
+    apiVersion: inference.modelsphere.dev/v1alpha1
+    kind: LLMSLORequirement
+    metadata:
+      name: qwen-slo
+expected:
+  name: qwen-slo
