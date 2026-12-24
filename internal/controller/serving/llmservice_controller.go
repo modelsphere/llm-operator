@@ -537,6 +537,7 @@ func (r *LLMServiceReconciler) recordSuccess(ctx context.Context, obj *servingv1
 		Reason:             reason,
 		ObservedGeneration: obj.Generation,
 	})
+	setSLOStatus(ctx, obj, rel.Manifest)
 	if err := r.updateStatus(ctx, obj); err != nil {
 		return err
 	}

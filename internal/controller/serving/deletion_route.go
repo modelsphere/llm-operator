@@ -17,16 +17,12 @@ limitations under the License.
 package serving
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -51,34 +47,21 @@ type modelRouteRef struct {
 // An empty namespace is filled from defaultNS. Other documents are ignored.
 // A document that does not decode is an error.
 func modelRoutesFromManifest(manifest, defaultNS string) ([]modelRouteRef, error) {
-	reader := k8syaml.NewYAMLReader(bufio.NewReader(strings.NewReader(manifest)))
 	var out []modelRouteRef
-	for {
-		doc, err := reader.Read()
-		if err == io.EOF {
-			return out, nil
-		}
+	err := walkManifest(manifest, func(u *unstructured.Unstructured) error {
+		ref, ok, err := routeRef(u, defaultNS)
 		if err != nil {
-			return nil, fmt.Errorf("decode manifest: %w", err)
-		}
-		if len(bytes.TrimSpace(doc)) == 0 {
-			continue
-		}
-		obj := map[string]any{}
-		if err := k8syaml.Unmarshal(doc, &obj); err != nil {
-			return nil, fmt.Errorf("decode manifest: %w", err)
-		}
-		if len(obj) == 0 {
-			continue
-		}
-		ref, ok, err := routeRef(&unstructured.Unstructured{Object: obj}, defaultNS)
-		if err != nil {
-			return nil, err
+			return err
 		}
 		if ok {
 			out = append(out, ref)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 func routeRef(u *unstructured.Unstructured, defaultNS string) (modelRouteRef, bool, error) {

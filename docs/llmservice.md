@@ -71,6 +71,7 @@ All fields are optional strings. They are descriptive only: labels, printer colu
 | `chart.name`, `chart.version` | string | The chart and the exact version the release is pinned to. |
 | `chart.reResolve` | string | The `serving.modelsphere.dev/re-resolve` value already honored. Only a different non-empty value re-resolves. |
 | `appliedHash` | string | `sha256:` plus the hex SHA-256 of the JSON object `{chart:{name,version}, values}` with sorted keys. |
+| `slo.name` | string | The LLMSLORequirement this service uses, read from the rendered Helm manifest. An `LLMSLORequirement` (`inference.modelsphere.dev` or `inference.x-k8s.io`) supplies its `metadata.name`. Otherwise a rendered ModelRoute `spec.slo.name` is copied as written, including `ns/name`. Absent when the manifest has neither. |
 | `releaseUID` | string | UID of the LLMService that claimed the release. See [Ownership](#ownership). |
 | `helm.revision`, `helm.status` | int, string | The Helm release revision and status last observed. |
 | `history` | []object | Successful applies, newest first, capped by `--llmservice-history-limit`. See below. |
