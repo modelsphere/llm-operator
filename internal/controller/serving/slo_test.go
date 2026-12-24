@@ -19,28 +19,26 @@ package serving
 import (
 	"testing"
 
-	"github.com/modelsphere/llm-operator/internal/testutil/cases"
+	servingv1alpha1 "github.com/modelsphere/llm-operator/api/serving/v1alpha1"
 )
 
-type sloManifestCase struct {
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
-	Inputs      struct {
-		Manifest string `json:"manifest"`
-	} `json:"inputs"`
-	Expected struct {
-		Name string `json:"name"`
-	} `json:"expected"`
-}
-
-func TestSLONameFromManifest(t *testing.T) {
-	cases.Run(t, "testdata/helpers/sloNameFromManifest", func(t *testing.T, tc sloManifestCase) {
-		got, err := sloNameFromManifest(tc.Inputs.Manifest)
-		if err != nil {
-			t.Fatalf("parse: %v", err)
+func TestSLO(t *testing.T) {
+	route := "apiVersion: routing.modelsphere.dev/v1alpha1\nkind: ModelRoute\nmetadata: {name: r}\nspec: {slo: {name: ns/name}}\n"
+	req := "apiVersion: inference.modelsphere.dev/v1alpha1\nkind: LLMSLORequirement\nmetadata: {name: lat}\n"
+	none := "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: x}\n"
+	cases := []struct{ in, want string }{{route + "---\n" + req, "lat"}, {route, "ns/name"}, {none, ""}}
+	for _, tc := range cases {
+		if got, err := sloNameFromManifest(tc.in); err != nil || got != tc.want {
+			t.Fatalf("got %q, %v; want %q", got, err, tc.want)
 		}
-		if got != tc.Expected.Name {
-			t.Fatalf("name = %q, want %q", got, tc.Expected.Name)
-		}
-	})
+	}
+	obj := &servingv1alpha1.LLMService{}
+	setSLOStatus(t.Context(), obj, route)
+	if obj.Status.SLO == nil || obj.Status.SLO.Name != "ns/name" {
+		t.Fatalf("set %#v", obj.Status.SLO)
+	}
+	setSLOStatus(t.Context(), obj, none)
+	if obj.Status.SLO != nil {
+		t.Fatalf("clear %#v", obj.Status.SLO)
+	}
 }
