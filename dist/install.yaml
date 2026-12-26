@@ -1514,7 +1514,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: 4pdosc/llm-operator:0.5.2
+        image: 4pdosc/llm-operator:0.5.3
         livenessProbe:
           httpGet:
             path: /healthz

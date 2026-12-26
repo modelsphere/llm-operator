@@ -19,7 +19,7 @@ manager:
     repository: 4pdosc/llm-operator
     ## Image tag (defaults to Chart.appVersion if not set)
     ##
-    tag: "0.5.2"
+    tag: "0.5.3"
     pullPolicy: IfNotPresent
 
   ## Arguments
